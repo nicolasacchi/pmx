@@ -68,7 +68,7 @@ would silently drop further mail.`,
 				mu.Unlock()
 				return
 			}
-			msgs := extractList(data, "Messages")
+			msgs := extractListFixed(data, "Messages")
 			mu.Lock()
 			var raw any
 			_ = json.Unmarshal(msgs, &raw)
@@ -110,7 +110,7 @@ would silently drop further mail.`,
 				mu.Unlock()
 				return
 			}
-			b := extractList(data, "Bounces")
+			b := extractListFixed(data, "Bounces")
 			mu.Lock()
 			var raw any
 			_ = json.Unmarshal(b, &raw)

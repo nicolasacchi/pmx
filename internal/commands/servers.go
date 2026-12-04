@@ -45,7 +45,10 @@ Examples:
 		if err != nil {
 			return err
 		}
-		params := pageParams()
+		params, err := pageParams()
+		if err != nil {
+			return err
+		}
 		setIfNonEmpty(params, "name", serversName)
 
 		data, err := accountGet(c, "servers", params)

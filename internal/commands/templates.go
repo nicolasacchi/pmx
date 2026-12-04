@@ -53,7 +53,11 @@ Examples:
 		if err != nil {
 			return err
 		}
-		data, err := serverGet(c, "templates", pageParams())
+		params, err := pageParams()
+		if err != nil {
+			return err
+		}
+		data, err := serverGet(c, "templates", params)
 		if err != nil {
 			return err
 		}
@@ -192,7 +196,7 @@ Examples:
 		if err != nil {
 			return err
 		}
-		data, err := c.Post(ctx(), client.ScopeServer, "templates/validate", body)
+		data, err := c.PostRead(ctx(), client.ScopeServer, "templates/validate", body)
 		if err != nil {
 			return err
 		}
