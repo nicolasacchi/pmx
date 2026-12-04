@@ -89,6 +89,25 @@ func TestExtractListTruncationNote(t *testing.T) {
 	}
 }
 
+func TestExtractListFixedNoPagingHint(t *testing.T) {
+	defer func() { offsetFlag = 0 }()
+	offsetFlag = 40 // global flag the fixed-count callers never send
+	old := os.Stderr
+	r, w, _ := os.Pipe()
+	os.Stderr = w
+	out := extractListFixed(json.RawMessage(`{"TotalCount":30,"Items":[1,2]}`), "Items")
+	w.Close()
+	os.Stderr = old
+	if string(out) != `[1,2]` {
+		t.Errorf("stdout shape changed: %s", out)
+	}
+	b, _ := io.ReadAll(r)
+	got := string(b)
+	if !strings.Contains(got, "showing 2 of 30") || strings.Contains(got, "--limit") || strings.Contains(got, "--offset") {
+		t.Errorf("fixed-count note should be neutral, got %q", got)
+	}
+}
+
 func TestAddDateParams(t *testing.T) {
 	defer func() { fromFlag, toFlag = "", "" }()
 

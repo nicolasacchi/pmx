@@ -87,7 +87,7 @@ Examples:
 				return
 			}
 			mu.Lock()
-			result["inactive_bounces"] = jsonLen(extractList(data, "Bounces"))
+			result["inactive_bounces"] = jsonLen(extractListFixed(data, "Bounces"))
 			mu.Unlock()
 		}()
 
@@ -103,7 +103,7 @@ Examples:
 				return
 			}
 			var parsed any
-			json.Unmarshal(extractList(data, "MessageStreams"), &parsed)
+			json.Unmarshal(extractListFixed(data, "MessageStreams"), &parsed)
 			mu.Lock()
 			result["streams"] = parsed
 			mu.Unlock()

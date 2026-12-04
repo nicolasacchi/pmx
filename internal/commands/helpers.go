@@ -14,8 +14,22 @@ import (
 
 // extractList unwraps a Postmark list envelope {"TotalCount":N,"<key>":[...]}
 // into the bare array, noting the total on stderr. This keeps --jq paths simple
-// and lets the agent row-cap (which only caps top-level arrays) apply.
+// and lets the agent row-cap (which only caps top-level arrays) apply. Use it
+// only for callers whose request was built with pageParams (so --limit and
+// --offset really drive the page); composite commands with a fixed count use
+// extractListFixed.
 func extractList(data json.RawMessage, key string) json.RawMessage {
+	return extractListNote(data, key, offsetFlag, true)
+}
+
+// extractListFixed is extractList for callers that send their own fixed count
+// and offset 0 (otp, overview): the truncation note is neutral, because
+// --limit/--offset would not change the result.
+func extractListFixed(data json.RawMessage, key string) json.RawMessage {
+	return extractListNote(data, key, 0, false)
+}
+
+func extractListNote(data json.RawMessage, key string, sentOffset int, pageable bool) json.RawMessage {
 	var wrapper map[string]json.RawMessage
 	if json.Unmarshal(data, &wrapper) != nil {
 		return data
@@ -27,11 +41,15 @@ func extractList(data json.RawMessage, key string) json.RawMessage {
 	if tc, ok := wrapper["TotalCount"]; ok && !quietFlag {
 		var n int
 		if json.Unmarshal(tc, &n) == nil && n > 0 {
-			if got := jsonLen(arr); got+offsetFlag < n {
-				// stdout stays the bare array; the truncation goes to stderr.
-				fmt.Fprintf(os.Stderr, "note: showing %d of %d total from offset %d (truncated; raise --limit up to %d or page with --offset)\n", got, n, offsetFlag, maxPageCount)
-			} else {
+			got := jsonLen(arr)
+			switch {
+			case got+sentOffset >= n:
 				fmt.Fprintf(os.Stderr, "%d total\n", n)
+			case pageable:
+				// stdout stays the bare array; the truncation goes to stderr.
+				fmt.Fprintf(os.Stderr, "note: showing %d of %d total from offset %d (truncated; raise --limit up to %d or page with --offset)\n", got, n, sentOffset, maxPageCount)
+			default:
+				fmt.Fprintf(os.Stderr, "note: showing %d of %d total (truncated)\n", got, n)
 			}
 		}
 	}
