@@ -68,7 +68,10 @@ Examples:
 		if err != nil {
 			return err
 		}
-		params := pageParams()
+		params, err := pageParams()
+		if err != nil {
+			return err
+		}
 		if err := addDateParams(params); err != nil {
 			return err
 		}
@@ -155,7 +158,10 @@ var messagesInboundCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		params := pageParams()
+		params, err := pageParams()
+		if err != nil {
+			return err
+		}
 		if err := addDateParams(params); err != nil {
 			return err
 		}

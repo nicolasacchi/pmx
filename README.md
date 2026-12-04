@@ -179,8 +179,14 @@ internal/
 - **OTP is SMTP-sent but API-visible** — `messages outbound` returns it. Tag
   filtering (`--tag otp`) only works if the sender sets an `X-PM-Tag` header,
   which the OTP mailer may not; fall back to `--recipient` + `--subject`.
-- **Pagination** is `count` + `offset`, max 500/page; 429s are retried with
-  `Retry-After`.
+- **Pagination** is `count` + `offset`, max 500/page; `--limit` above 500 is a
+  validation error (exit 3), no auto-paging. When more rows exist than were
+  returned, stderr says `note: showing N of TOTAL ...` (stdout stays the bare array).
+- **Retries**: 429 is retried for any method (`Retry-After`, capped at 60s).
+  Network errors and 5xx are retried only for GET/PUT/DELETE and read-only POSTs
+  (`templates validate`); writes (sends included) are never re-sent.
+- **`--dry-run`** is enforced in the client: no state-changing request can be
+  sent, whatever the command.
 - **HTTP 422** (not 400) is Postmark's validation status → mapped to exit 3.
 
 ## License

@@ -28,6 +28,9 @@ const (
 	MaxRetries = 3
 	Timeout    = 30 * time.Second
 	BaseURL    = "https://api.postmarkapp.com"
+
+	// maxRetryAfter caps a server-supplied Retry-After wait, in seconds.
+	maxRetryAfter = 60
 )
 
 // Scope selects which Postmark auth header a request carries.
@@ -47,6 +50,7 @@ type Client struct {
 	baseURL      string
 	verbose      bool
 	maxRetries   int
+	dryRun       bool
 }
 
 // New creates a Postmark API client holding both token scopes. A command picks
@@ -69,6 +73,13 @@ func New(serverToken, accountToken string, verbose bool) *Client {
 	}
 }
 
+// WithDryRun makes the client refuse to send any state-changing request: Post,
+// Put, Patch and Delete print the intended mutation (method, path, body) to
+// stdout and return {"dry_run":true} without touching the network. Reads
+// (Get, PostRead) are unaffected. This is the single chokepoint behind the
+// global --dry-run flag; the per-verb gates stay in front of it.
+func (c *Client) WithDryRun(on bool) *Client { c.dryRun = on; return c }
+
 // WithHTTPClient overrides the transport (used by tests to point at httptest).
 func (c *Client) WithHTTPClient(h *http.Client) *Client { c.http = h; return c }
 
@@ -77,7 +88,14 @@ func (c *Client) Get(ctx context.Context, scope Scope, path string, params url.V
 	if err := c.checkToken(scope); err != nil {
 		return nil, err
 	}
-	return c.doRequest(ctx, http.MethodGet, c.buildURL(path, params), nil, scope)
+	return c.doRequest(ctx, http.MethodGet, c.buildURL(path, params), nil, scope, true)
+}
+
+// PostRead performs a scoped POST that is a read-only query (e.g.
+// templates/validate). It is exempt from --dry-run and, unlike Post, is retried
+// on network errors and 5xx.
+func (c *Client) PostRead(ctx context.Context, scope Scope, path string, body any) (json.RawMessage, error) {
+	return c.send(ctx, http.MethodPost, scope, path, body, true)
 }
 
 // Post performs a scoped POST with an optional JSON body (nil = empty body).
@@ -100,10 +118,29 @@ func (c *Client) Delete(ctx context.Context, scope Scope, path string) (json.Raw
 	if err := c.checkToken(scope); err != nil {
 		return nil, err
 	}
-	return c.doRequest(ctx, http.MethodDelete, c.buildURL(path, nil), nil, scope)
+	if c.dryRun {
+		return c.dryRunResult(http.MethodDelete, path, nil), nil
+	}
+	return c.doRequest(ctx, http.MethodDelete, c.buildURL(path, nil), nil, scope, false)
 }
 
 func (c *Client) write(ctx context.Context, method string, scope Scope, path string, body any) (json.RawMessage, error) {
+	return c.send(ctx, method, scope, path, body, false)
+}
+
+// dryRunResult prints the mutation that --dry-run suppressed.
+func (c *Client) dryRunResult(method, path string, body []byte) json.RawMessage {
+	fmt.Fprintf(os.Stdout, "--dry-run: would %s %s", method, "/"+strings.TrimLeft(path, "/"))
+	if len(body) > 0 {
+		fmt.Fprintf(os.Stdout, " body=%s", redact.Body(body))
+	}
+	fmt.Fprintln(os.Stdout, ", no changes made")
+	return json.RawMessage(`{"dry_run":true}`)
+}
+
+// send encodes the body and dispatches. readOnly marks POSTs that only query
+// (exempt from dry-run, retryable); every other POST/PUT/PATCH is a write.
+func (c *Client) send(ctx context.Context, method string, scope Scope, path string, body any, readOnly bool) (json.RawMessage, error) {
 	if err := c.checkToken(scope); err != nil {
 		return nil, err
 	}
@@ -115,7 +152,10 @@ func (c *Client) write(ctx context.Context, method string, scope Scope, path str
 			return nil, fmt.Errorf("encode request body: %w", err)
 		}
 	}
-	return c.doRequest(ctx, method, c.buildURL(path, nil), bodyBytes, scope)
+	if c.dryRun && !readOnly {
+		return c.dryRunResult(method, path, bodyBytes), nil
+	}
+	return c.doRequest(ctx, method, c.buildURL(path, nil), bodyBytes, scope, readOnly)
 }
 
 func (c *Client) checkToken(scope Scope) error {
@@ -158,7 +198,7 @@ func (c *Client) setHeaders(req *http.Request, scope Scope, hasBody bool) {
 	}
 }
 
-func (c *Client) doRequest(ctx context.Context, method, rawURL string, bodyBytes []byte, scope Scope) (json.RawMessage, error) {
+func (c *Client) doRequest(ctx context.Context, method, rawURL string, bodyBytes []byte, scope Scope, readOnly bool) (json.RawMessage, error) {
 	if c.verbose {
 		fmt.Fprintf(os.Stderr, "> %s %s\n", method, redact.URL(rawURL))
 		if len(bodyBytes) > 0 {
@@ -167,7 +207,7 @@ func (c *Client) doRequest(ctx context.Context, method, rawURL string, bodyBytes
 	}
 
 	start := time.Now()
-	resp, err := c.doWithRetry(ctx, method, rawURL, bodyBytes, scope)
+	resp, err := c.doWithRetry(ctx, method, rawURL, bodyBytes, scope, readOnly)
 	if err != nil {
 		return nil, err
 	}
@@ -200,7 +240,8 @@ func (c *Client) doRequest(ctx context.Context, method, rawURL string, bodyBytes
 	return json.RawMessage(respBody), nil
 }
 
-func (c *Client) doWithRetry(ctx context.Context, method, rawURL string, bodyBytes []byte, scope Scope) (*http.Response, error) {
+func (c *Client) doWithRetry(ctx context.Context, method, rawURL string, bodyBytes []byte, scope Scope, readOnly bool) (*http.Response, error) {
+	retrySafe := idempotent(method) || readOnly
 	var lastErr error
 	for attempt := 0; attempt <= c.maxRetries; attempt++ {
 		var bodyReader io.Reader
@@ -216,9 +257,10 @@ func (c *Client) doWithRetry(ctx context.Context, method, rawURL string, bodyByt
 		resp, err := c.http.Do(req)
 		if err != nil {
 			lastErr = fmt.Errorf("request failed: %w", err)
-			// Never retry a non-idempotent verb on a network error — the write
-			// may already have committed server-side.
-			if !idempotent(method) || attempt == c.maxRetries {
+			// Never retry a write on a network error or timeout — it may
+			// already have committed server-side (a retried send duplicates
+			// a real email).
+			if !retrySafe || attempt == c.maxRetries {
 				return nil, lastErr
 			}
 			delay := retryDelay(attempt, "")
@@ -233,9 +275,11 @@ func (c *Client) doWithRetry(ctx context.Context, method, rawURL string, bodyByt
 			}
 		}
 
-		// A clean 429/5xx reached the server before any state change — safe to
-		// retry for any method.
-		if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500 {
+		// 429 means the request was rejected before processing, so it is safe
+		// to retry for any method. 5xx (a gateway 502/504 can follow a
+		// committed write) is retried only for idempotent methods and
+		// read-only POSTs.
+		if resp.StatusCode == http.StatusTooManyRequests || (resp.StatusCode >= 500 && retrySafe) {
 			retryAfter := resp.Header.Get("Retry-After")
 			resp.Body.Close()
 			if attempt == c.maxRetries {
@@ -298,6 +342,9 @@ func idempotent(method string) bool {
 func retryDelay(attempt int, retryAfter string) time.Duration {
 	if retryAfter != "" {
 		if seconds, err := strconv.Atoi(retryAfter); err == nil && seconds > 0 {
+			if seconds > maxRetryAfter {
+				seconds = maxRetryAfter
+			}
 			return time.Duration(seconds) * time.Second
 		}
 	}

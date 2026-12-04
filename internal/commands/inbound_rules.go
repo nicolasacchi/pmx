@@ -34,7 +34,11 @@ Examples:
 		if err != nil {
 			return err
 		}
-		data, err := serverGet(c, "triggers/inboundrules", pageParams())
+		params, err := pageParams()
+		if err != nil {
+			return err
+		}
+		data, err := serverGet(c, "triggers/inboundrules", params)
 		if err != nil {
 			return err
 		}

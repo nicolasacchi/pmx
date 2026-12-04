@@ -27,7 +27,12 @@ func extractList(data json.RawMessage, key string) json.RawMessage {
 	if tc, ok := wrapper["TotalCount"]; ok && !quietFlag {
 		var n int
 		if json.Unmarshal(tc, &n) == nil && n > 0 {
-			fmt.Fprintf(os.Stderr, "%d total\n", n)
+			if got := jsonLen(arr); got+offsetFlag < n {
+				// stdout stays the bare array; the truncation goes to stderr.
+				fmt.Fprintf(os.Stderr, "note: showing %d of %d total from offset %d (truncated; raise --limit up to %d or page with --offset)\n", got, n, offsetFlag, maxPageCount)
+			} else {
+				fmt.Fprintf(os.Stderr, "%d total\n", n)
+			}
 		}
 	}
 	return arr
@@ -42,20 +47,29 @@ func jsonLen(data json.RawMessage) int {
 	return 0
 }
 
+// maxPageCount is Postmark's per-request maximum for the count parameter.
+const maxPageCount = 500
+
 // pageParams seeds count/offset from the global --limit/--offset flags. Postmark
-// caps count at 500/page; we pass the user's limit straight through.
-func pageParams() url.Values {
+// caps count at 500 per request and this tool does not auto-page, so a --limit
+// above 500 is rejected (exit 3) instead of silently returning fewer rows.
+// --limit 0 (unset) uses a default of 100.
+func pageParams() (url.Values, error) {
 	p := url.Values{}
 	count := limitFlag
 	if count <= 0 {
 		count = 100
 	}
-	if count > 500 {
-		count = 500
+	if count > maxPageCount {
+		return nil, &client.APIError{
+			StatusCode: 422, // pmx maps 422 to exit 3 (validation)
+			Detail:     fmt.Sprintf("--limit %d exceeds the Postmark API maximum of %d per request", limitFlag, maxPageCount),
+			Hint:       "use --limit 500 or less and page with --offset",
+		}
 	}
 	p.Set("count", strconv.Itoa(count))
 	p.Set("offset", strconv.Itoa(offsetFlag))
-	return p
+	return p, nil
 }
 
 // addDateParams sets Postmark's fromdate/todate from --from/--to when present.
