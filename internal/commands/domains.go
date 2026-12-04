@@ -51,7 +51,11 @@ Examples:
 		if err != nil {
 			return err
 		}
-		data, err := accountGet(c, "domains", pageParams())
+		params, err := pageParams()
+		if err != nil {
+			return err
+		}
+		data, err := accountGet(c, "domains", params)
 		if err != nil {
 			return err
 		}

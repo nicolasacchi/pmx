@@ -51,7 +51,8 @@ the sender sets an `X-PM-Tag` header (the OTP mailer may not) — fall back to
 ## Write safety
 
 State-changing verbs refuse without `--yes`/`--confirm` (exit 6); `--dry-run`
-previews. Reads are ungated. Gate every new mutation with `gateWrite(action)`.
+previews (enforced in the client for every write, not only the per-verb gate). Reads are ungated.
+Writes are never retried on network errors or 5xx (only 429); `client.PostRead` marks read-only POSTs. Gate every new mutation with `gateWrite(action)`.
 
 ## Architecture
 

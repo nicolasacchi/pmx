@@ -71,7 +71,7 @@ func getClient(_ *cobra.Command) (*client.Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	return client.New(creds.ServerToken, creds.AccountToken, verboseFlag), nil
+	return client.New(creds.ServerToken, creds.AccountToken, verboseFlag).WithDryRun(dryRun()), nil
 }
 
 func isJSONMode() bool {
@@ -101,6 +101,6 @@ func init() {
 	pf.BoolVarP(&quietFlag, "quiet", "q", false, "Suppress non-error output")
 	pf.StringVar(&fromFlag, "from", "", "Date filter start (e.g. 7d, 24h, 2026-06-01, now); date-granular")
 	pf.StringVar(&toFlag, "to", "", "Date filter end (e.g. now, 2026-06-29)")
-	pf.IntVar(&limitFlag, "limit", 50, "Max results to return (Postmark 'count'; agent default 100 under CLAUDECODE)")
+	pf.IntVar(&limitFlag, "limit", 50, "Max results to return (Postmark 'count', max 500; agent default 100 under CLAUDECODE)")
 	pf.IntVar(&offsetFlag, "offset", 0, "Pagination offset (Postmark 'offset')")
 }
