@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
+	"os"
 
 	"github.com/nicolasacchi/pmx/internal/client"
 	"github.com/nicolasacchi/pmx/internal/config"
@@ -40,6 +41,10 @@ var configAddCmd = &cobra.Command{
 		if configServerToken == "" && configAccountToken == "" {
 			return fmt.Errorf("provide at least one of --server-token / --account-token")
 		}
+		if dryRun() {
+			fmt.Fprintf(os.Stdout, "--dry-run: would save project %q, no changes made\n", args[0])
+			return nil
+		}
 		if err := config.AddProject(args[0], configServerToken, configAccountToken); err != nil {
 			return err
 		}
@@ -53,6 +58,10 @@ var configRemoveCmd = &cobra.Command{
 	Short: "Remove a project",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
+		if dryRun() {
+			fmt.Fprintf(os.Stdout, "--dry-run: would remove project %q, no changes made\n", args[0])
+			return nil
+		}
 		if err := config.RemoveProject(args[0]); err != nil {
 			return err
 		}
@@ -92,6 +101,10 @@ var configUseCmd = &cobra.Command{
 	Short: "Set the default project",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
+		if dryRun() {
+			fmt.Fprintf(os.Stdout, "--dry-run: would set default project to %q, no changes made\n", args[0])
+			return nil
+		}
 		if err := config.SetDefaultProject(args[0]); err != nil {
 			return err
 		}

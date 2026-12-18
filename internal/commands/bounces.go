@@ -139,8 +139,10 @@ Examples:
 }
 
 var bouncesTagsCmd = &cobra.Command{
-	Use:   "tags",
-	Short: "List tags that have produced bounces",
+	Use:        "tags",
+	Short:      "List tags that have produced bounces",
+	Deprecated: "the /bounces/tags endpoint is no longer documented by Postmark and returns a degenerate body",
+	Hidden:     true,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		c, err := getClient(cmd)
 		if err != nil {
