@@ -42,13 +42,13 @@ var configAddCmd = &cobra.Command{
 			return fmt.Errorf("provide at least one of --server-token / --account-token")
 		}
 		if dryRun() {
-			fmt.Fprintf(os.Stdout, "--dry-run: would save project %q, no changes made\n", args[0])
+			_, _ = fmt.Fprintf(os.Stdout, "--dry-run: would save project %q, no changes made\n", args[0])
 			return nil
 		}
 		if err := config.AddProject(args[0], configServerToken, configAccountToken); err != nil {
 			return err
 		}
-		fmt.Fprintf(cmd.OutOrStdout(), "Project %q saved\n", args[0])
+		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Project %q saved\n", args[0])
 		return nil
 	},
 }
@@ -59,13 +59,16 @@ var configRemoveCmd = &cobra.Command{
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if dryRun() {
-			fmt.Fprintf(os.Stdout, "--dry-run: would remove project %q, no changes made\n", args[0])
+			if err := config.CheckProject(args[0]); err != nil {
+				return err
+			}
+			_, _ = fmt.Fprintf(os.Stdout, "--dry-run: would remove project %q, no changes made\n", args[0])
 			return nil
 		}
 		if err := config.RemoveProject(args[0]); err != nil {
 			return err
 		}
-		fmt.Fprintf(cmd.OutOrStdout(), "Project %q removed\n", args[0])
+		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Project %q removed\n", args[0])
 		return nil
 	},
 }
@@ -79,7 +82,7 @@ var configListCmd = &cobra.Command{
 			return fmt.Errorf("no config file found — run 'pmx config add' to create one")
 		}
 		if len(cfg.Projects) == 0 {
-			fmt.Fprintln(cmd.OutOrStdout(), "No projects configured")
+			_, _ = fmt.Fprintln(cmd.OutOrStdout(), "No projects configured")
 			return nil
 		}
 		var rows []map[string]any
@@ -102,13 +105,16 @@ var configUseCmd = &cobra.Command{
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if dryRun() {
-			fmt.Fprintf(os.Stdout, "--dry-run: would set default project to %q, no changes made\n", args[0])
+			if err := config.CheckProject(args[0]); err != nil {
+				return err
+			}
+			_, _ = fmt.Fprintf(os.Stdout, "--dry-run: would set default project to %q, no changes made\n", args[0])
 			return nil
 		}
 		if err := config.SetDefaultProject(args[0]); err != nil {
 			return err
 		}
-		fmt.Fprintf(cmd.OutOrStdout(), "Default project set to %q\n", args[0])
+		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Default project set to %q\n", args[0])
 		return nil
 	},
 }
@@ -122,10 +128,10 @@ var configCurrentCmd = &cobra.Command{
 			return fmt.Errorf("no config file found")
 		}
 		if cfg.DefaultProject == "" {
-			fmt.Fprintln(cmd.OutOrStdout(), "No default project set")
+			_, _ = fmt.Fprintln(cmd.OutOrStdout(), "No default project set")
 			return nil
 		}
-		fmt.Fprintf(cmd.OutOrStdout(), "Current project: %s\n", cfg.DefaultProject)
+		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Current project: %s\n", cfg.DefaultProject)
 		return nil
 	},
 }
