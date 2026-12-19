@@ -130,11 +130,11 @@ func (c *Client) write(ctx context.Context, method string, scope Scope, path str
 
 // dryRunResult prints the mutation that --dry-run suppressed.
 func (c *Client) dryRunResult(method, path string, body []byte) json.RawMessage {
-	fmt.Fprintf(os.Stdout, "--dry-run: would %s %s", method, "/"+strings.TrimLeft(path, "/"))
+	out := fmt.Sprintf("--dry-run: would %s %s", method, "/"+strings.TrimLeft(path, "/"))
 	if len(body) > 0 {
-		fmt.Fprintf(os.Stdout, " body=%s", redact.Body(body))
+		out += fmt.Sprintf(" body=%s", redact.Body(body))
 	}
-	fmt.Fprintln(os.Stdout, ", no changes made")
+	_, _ = fmt.Fprintln(os.Stdout, out+", no changes made")
 	return json.RawMessage(`{"dry_run":true}`)
 }
 
@@ -211,7 +211,7 @@ func (c *Client) doRequest(ctx context.Context, method, rawURL string, bodyBytes
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	elapsed := time.Since(start)
 
 	respBody, err := io.ReadAll(resp.Body)
@@ -281,7 +281,7 @@ func (c *Client) doWithRetry(ctx context.Context, method, rawURL string, bodyByt
 		// read-only POSTs.
 		if resp.StatusCode == http.StatusTooManyRequests || (resp.StatusCode >= 500 && retrySafe) {
 			retryAfter := resp.Header.Get("Retry-After")
-			resp.Body.Close()
+			_ = resp.Body.Close()
 			if attempt == c.maxRetries {
 				return nil, &APIError{StatusCode: resp.StatusCode, Detail: fmt.Sprintf("failed after %d retries", c.maxRetries)}
 			}
