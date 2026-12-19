@@ -10,7 +10,6 @@ import (
 )
 
 var (
-	version          = "dev"
 	serverTokenFlag  string
 	accountTokenFlag string
 	projectFlag      string
@@ -56,7 +55,6 @@ Run 'pmx config doctor' to see which scopes your tokens can reach.`,
 }
 
 func SetVersion(v string) {
-	version = v
 	rootCmd.Version = v
 }
 
@@ -81,7 +79,7 @@ func isJSONMode() bool {
 // printData applies the agent row-cap (shape-safe; explicit --limit wins) then
 // renders a table (TTY + known command) or JSON.
 func printData(command string, data []byte) error {
-	data = cliout.CapAgentArray(data, limitFlag)
+	data = cliout.CapAgentArrayFlag(data, limitFlag, "limit")
 	return output.PrintData(command, data, isJSONMode(), jqFlag)
 }
 

@@ -39,13 +39,13 @@ the sender sets an `X-PM-Tag` header (the OTP mailer may not) — fall back to
 
 - **TTY** → go-pretty table (commands with a column def in `internal/output/table.go`); JSON otherwise.
 - **Pipe / `--json` / `--jq`** → JSON. `--jq` is gjson, NOT jq (`#.field`, `#.{a:A}`).
-- **`CLAUDECODE=1`** → JSON + 100-row cap with a `note:` on stderr (`--limit 0` for all).
+- **`CLAUDECODE=1`** → JSON + 100-row cap with a `note:` on stderr (`--limit N`, up to 500, for more).
 - List commands unwrap Postmark's `{TotalCount, <Key>:[...]}` envelope to the bare array.
 
 ## Exit codes (fleet-canonical, `clicore/cierrors`)
 
 `0` ok · `1` generic/network · `2` auth (401/403/missing token) · `3` validation
-(Postmark **422**/bad args) · `4` not found · `5` rate limited · `6` write refused
+(HTTP 400/409/**422**/bad args) · `4` not found · `5` rate limited · `6` write refused
 (`write_locked`, needs `--yes`).
 
 ## Write safety
