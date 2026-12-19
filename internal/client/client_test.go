@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 )
 
@@ -108,5 +109,67 @@ func TestNonIdempotentNotRetriedOnNetworkError(t *testing.T) {
 	_, err := c.Post(context.Background(), ScopeServer, "email", map[string]string{"From": "a@b.com"})
 	if err == nil {
 		t.Fatal("expected a network error")
+	}
+}
+
+// retryServer answers every request with status and counts the hits.
+func retryServer(status int, hits *atomic.Int32) *httptest.Server {
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		w.Header().Set("Retry-After", "1")
+		w.WriteHeader(status)
+		_, _ = w.Write([]byte(`{"ErrorCode":0,"Message":"x"}`))
+	}))
+}
+
+func TestWritesNotRetriedOn5xx(t *testing.T) {
+	var hits atomic.Int32
+	srv := retryServer(http.StatusBadGateway, &hits)
+	defer srv.Close()
+	c := newTestClient(srv, "srv", "acct")
+	c.maxRetries = 2
+	ctx := context.Background()
+	_, _ = c.Post(ctx, ScopeServer, "email", map[string]string{"From": "a@b.com"})
+	_, _ = c.Patch(ctx, ScopeServer, "x", map[string]string{"a": "b"})
+	if got := hits.Load(); got != 2 {
+		t.Errorf("POST+PATCH on 502 sent %d requests, want 2 (no retries)", got)
+	}
+}
+
+func TestReadsRetriedOn5xx(t *testing.T) {
+	var hits atomic.Int32
+	srv := retryServer(http.StatusServiceUnavailable, &hits)
+	defer srv.Close()
+	c := newTestClient(srv, "srv", "acct")
+	c.maxRetries = 1
+	ctx := context.Background()
+	_, _ = c.Get(ctx, ScopeServer, "server", nil)
+	if got := hits.Load(); got != 2 {
+		t.Errorf("GET on 503 sent %d requests, want 2", got)
+	}
+	hits.Store(0)
+	_, _ = c.PostRead(ctx, ScopeServer, "templates/validate", map[string]string{"a": "b"})
+	if got := hits.Load(); got != 2 {
+		t.Errorf("read-only POST on 503 sent %d requests, want 2", got)
+	}
+}
+
+func TestWriteRetriedOn429(t *testing.T) {
+	var hits atomic.Int32
+	srv := retryServer(http.StatusTooManyRequests, &hits)
+	defer srv.Close()
+	c := newTestClient(srv, "srv", "acct")
+	c.maxRetries = 1
+	_, _ = c.Post(context.Background(), ScopeServer, "email", map[string]string{"From": "a@b.com"})
+	if got := hits.Load(); got != 2 {
+		t.Errorf("POST on 429 sent %d requests, want 2", got)
+	}
+}
+
+func TestConflictAndUnprocessableMapToValidationExit(t *testing.T) {
+	for _, status := range []int{http.StatusConflict, http.StatusUnprocessableEntity} {
+		if got := (&APIError{StatusCode: status}).ExitCode(); got != 3 {
+			t.Errorf("HTTP %d exit code = %d, want 3", status, got)
+		}
 	}
 }

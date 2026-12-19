@@ -41,14 +41,10 @@ func (e *APIError) Error() string {
 	return fmt.Sprintf("API error %d", e.StatusCode)
 }
 
-// ExitCode delegates to the fleet-canonical table (auth=2, validation=3,
-// not_found=4, rate_limited=5, write_locked=6, async_timeout=7, else 1).
-// Postmark adaptation: it returns HTTP 422 (Unprocessable Entity) where the
-// fleet table expects 400 for validation, so 422 is mapped to exit 3.
+// ExitCode delegates to the fleet-canonical table (auth=2, validation=3 for
+// 400/409/422, not_found=4, rate_limited=5, write_locked=6, async_timeout=7,
+// else 1). Postmark reports validation failures as HTTP 422.
 func (e *APIError) ExitCode() int {
-	if e.Kind == "" && e.StatusCode == 422 {
-		return 3
-	}
 	return cierrors.ExitCodeFor(e.StatusCode, e.Kind)
 }
 

@@ -130,7 +130,7 @@ pmx data-removals create --file r.json --yes | status <id>
 - **`--jq <path>`** is [gjson](https://github.com/tidwall/gjson), *not* jq:
   arrays `#.field`, projections `#.{a:Field,b:Other}`, first element `0`.
 - **Agent mode (`CLAUDECODE=1`)** → JSON, and list output is capped to 100 rows
-  (shape-preserving) with a `note:` on stderr; pass `--limit 0` for all rows.
+  (shape-preserving) with a `note:` on stderr; pass `--limit N` (up to 500) for more rows.
 
 Postmark JSON keys are PascalCase (`MessageID`, `Recipients`, `Status`) — list
 commands unwrap the `{TotalCount, <Key>: [...]}` envelope to the bare array so
@@ -143,7 +143,7 @@ commands unwrap the `{TotalCount, <Key>: [...]}` envelope to the bare array so
 | 0 | Success |
 | 1 | Generic / network |
 | 2 | Auth (401/403, missing token) |
-| 3 | Validation (Postmark 422 / bad args) |
+| 3 | Validation (HTTP 400/409/422 / bad args) |
 | 4 | Not found (404) |
 | 5 | Rate limited (429) |
 | 6 | Write refused — needs `--yes` (`write_locked`) |
@@ -187,7 +187,7 @@ internal/
   (`templates validate`); writes (sends included) are never re-sent.
 - **`--dry-run`** is enforced in the client: no state-changing request can be
   sent, whatever the command.
-- **HTTP 422** (not 400) is Postmark's validation status → mapped to exit 3.
+- **HTTP 422** (not 400) is Postmark's validation status; 400, 409 and 422 all map to exit 3.
 
 ## License
 

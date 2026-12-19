@@ -47,7 +47,7 @@ Examples:
 				return
 			}
 			var parsed any
-			json.Unmarshal(data, &parsed)
+			_ = json.Unmarshal(data, &parsed)
 			mu.Lock()
 			result["delivery_stats"] = parsed
 			mu.Unlock()
@@ -65,7 +65,7 @@ Examples:
 				return
 			}
 			var parsed any
-			json.Unmarshal(data, &parsed)
+			_ = json.Unmarshal(data, &parsed)
 			mu.Lock()
 			result["outbound_stats"] = parsed
 			mu.Unlock()
@@ -103,7 +103,7 @@ Examples:
 				return
 			}
 			var parsed any
-			json.Unmarshal(extractListFixed(data, "MessageStreams"), &parsed)
+			_ = json.Unmarshal(extractListFixed(data, "MessageStreams"), &parsed)
 			mu.Lock()
 			result["streams"] = parsed
 			mu.Unlock()

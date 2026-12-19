@@ -3,7 +3,10 @@ package commands
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+
+	"github.com/nicolasacchi/pmx/internal/config"
 )
 
 func TestE2EConfigDoctor(t *testing.T) {
@@ -27,6 +30,12 @@ func TestConfigWritesHonourDryRun(t *testing.T) {
 	} {
 		home := t.TempDir()
 		t.Setenv("HOME", home)
+		if args[1] != "add" {
+			if err := config.AddProject("demo", "tok", ""); err != nil {
+				t.Fatal(err)
+			}
+		}
+		before, _ := os.ReadFile(filepath.Join(home, ".config", "pmx", "config.toml"))
 		restore := silenceStdout()
 		resetFlags(rootCmd)
 		rootCmd.SetArgs(args)
@@ -35,9 +44,13 @@ func TestConfigWritesHonourDryRun(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%v: %v", args, err)
 		}
-		// runCmd resets HOME itself, so check the file path directly.
-		if _, statErr := os.Stat(filepath.Join(home, ".config", "pmx")); !os.IsNotExist(statErr) {
-			t.Errorf("%v: --dry-run touched the config directory (err=%v)", args, statErr)
+		after, readErr := os.ReadFile(filepath.Join(home, ".config", "pmx", "config.toml"))
+		if args[1] == "add" {
+			if !os.IsNotExist(readErr) {
+				t.Errorf("%v: --dry-run created the config file (err=%v)", args, readErr)
+			}
+		} else if string(before) != string(after) {
+			t.Errorf("%v: --dry-run modified the config file", args)
 		}
 	}
 }
@@ -45,5 +58,57 @@ func TestConfigWritesHonourDryRun(t *testing.T) {
 func TestBouncesTagsDeprecatedAndHidden(t *testing.T) {
 	if !bouncesTagsCmd.Hidden || bouncesTagsCmd.Deprecated == "" {
 		t.Errorf("bounces tags should be hidden and deprecated")
+	}
+}
+
+func TestConfigDryRunValidatesProjectExists(t *testing.T) {
+	for _, verb := range []string{"use", "remove"} {
+		for _, seed := range []bool{false, true} {
+			home := t.TempDir()
+			t.Setenv("HOME", home)
+			if seed {
+				if err := config.AddProject("other", "tok", ""); err != nil {
+					t.Fatal(err)
+				}
+			}
+			restore := silenceStdout()
+			resetFlags(rootCmd)
+			rootCmd.SetArgs([]string{"config", verb, "zz-not-a-project", "--dry-run"})
+			err := rootCmd.Execute()
+			restore()
+			if err == nil || (!strings.Contains(err.Error(), "not found") && !strings.Contains(err.Error(), "no config file")) {
+				t.Errorf("config %s --dry-run (config file=%v): want not-found error, got %v", verb, seed, err)
+			}
+		}
+	}
+}
+
+func TestConfigDryRunExistingProjectLeavesConfigUntouched(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	if err := config.AddProject("demo", "tok", ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := config.AddProject("second", "tok2", ""); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(home, ".config", "pmx", "config.toml")
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, verb := range []string{"use", "remove"} {
+		restore := silenceStdout()
+		resetFlags(rootCmd)
+		rootCmd.SetArgs([]string{"config", verb, "second", "--dry-run"})
+		err := rootCmd.Execute()
+		restore()
+		if err != nil {
+			t.Fatalf("config %s existing --dry-run: %v", verb, err)
+		}
+	}
+	after, _ := os.ReadFile(path)
+	if string(before) != string(after) {
+		t.Errorf("dry-run modified the config file")
 	}
 }

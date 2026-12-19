@@ -139,16 +139,29 @@ func AddProject(name, serverToken, accountToken string) error {
 	return saveConfigFile(cfg)
 }
 
-func RemoveProject(name string) error {
+// CheckProject reports the same error RemoveProject / SetDefaultProject would
+// return when the named project does not exist, without changing anything.
+// It lets --dry-run fail like the real run.
+func CheckProject(name string) error {
+	_, err := loadExistingProject(name)
+	return err
+}
+
+func loadExistingProject(name string) (*Config, error) {
 	cfg, err := loadConfigFile()
 	if err != nil {
-		return fmt.Errorf("no config file found")
-	}
-	if cfg.Projects == nil {
-		return fmt.Errorf("project %q not found", name)
+		return nil, fmt.Errorf("no config file found")
 	}
 	if _, ok := cfg.Projects[name]; !ok {
-		return fmt.Errorf("project %q not found", name)
+		return nil, fmt.Errorf("project %q not found", name)
+	}
+	return cfg, nil
+}
+
+func RemoveProject(name string) error {
+	cfg, err := loadExistingProject(name)
+	if err != nil {
+		return err
 	}
 	delete(cfg.Projects, name)
 	if cfg.DefaultProject == name {
@@ -165,15 +178,9 @@ func RemoveProject(name string) error {
 }
 
 func SetDefaultProject(name string) error {
-	cfg, err := loadConfigFile()
+	cfg, err := loadExistingProject(name)
 	if err != nil {
-		return fmt.Errorf("no config file found")
-	}
-	if cfg.Projects == nil {
-		return fmt.Errorf("project %q not found", name)
-	}
-	if _, ok := cfg.Projects[name]; !ok {
-		return fmt.Errorf("project %q not found", name)
+		return err
 	}
 	cfg.DefaultProject = name
 	return saveConfigFile(cfg)

@@ -114,7 +114,7 @@ func addDateParams(p url.Values) error {
 // tell the caller to return immediately (with err).
 func gateWrite(action string) (bool, error) {
 	if dryRun() {
-		fmt.Fprintf(os.Stdout, "--dry-run: would %s, no changes made\n", action)
+		_, _ = fmt.Fprintf(os.Stdout, "--dry-run: would %s, no changes made\n", action)
 		return true, nil
 	}
 	if err := requireConfirm(action); err != nil {
