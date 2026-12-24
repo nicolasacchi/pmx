@@ -90,6 +90,33 @@ func TestCompositeCommandsKeepPartialResults(t *testing.T) {
 	}
 }
 
+func TestOtpReportsUnreadableTimeline(t *testing.T) {
+	stdout, _, _, err := runWithHandler(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/messages/outbound":
+			_, _ = io.WriteString(w, `{"TotalCount":1,"Messages":[{"MessageID":"m1"}]}`)
+		case "/messages/outbound/m1/details":
+			w.WriteHeader(http.StatusUnprocessableEntity)
+			_, _ = io.WriteString(w, `{"ErrorCode":701,"Message":"This message was not found."}`)
+		default:
+			emptyLists(w, r)
+		}
+	}, "otp", "a@example.com")
+	if err != nil {
+		t.Fatalf("an unreadable timeline must not fail the command: %v", err)
+	}
+	var out struct {
+		MessageCount      int    `json:"message_count"`
+		LatestEventsError string `json:"latest_events_error"`
+	}
+	if err := json.Unmarshal([]byte(stdout), &out); err != nil {
+		t.Fatalf("stdout is not one JSON document: %v: %q", err, stdout)
+	}
+	if out.MessageCount != 1 || !strings.Contains(out.LatestEventsError, "This message was not found.") {
+		t.Errorf("message_count = %d, latest_events_error = %q", out.MessageCount, out.LatestEventsError)
+	}
+}
+
 func TestOtpRejectsInvalidDatesBeforeAnyRequest(t *testing.T) {
 	for _, flag := range []string{"--from", "--to"} {
 		_, _, queries, err := runWithHandler(t, emptyLists, "otp", "a@example.com", flag, "garbage")

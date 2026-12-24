@@ -130,10 +130,15 @@ func TestAddDateParams(t *testing.T) {
 		t.Errorf("no date flags should add no params, got %v", p2)
 	}
 
-	// Invalid value surfaces an error.
-	fromFlag = "garbage"
-	if err := addDateParams(url.Values{}); err == nil {
-		t.Error("invalid --from should error")
+	// An invalid value is a validation error (exit 3) that names the flag.
+	for name, flag := range map[string]*string{"--from": &fromFlag, "--to": &toFlag} {
+		*flag = "garbage"
+		err := addDateParams(url.Values{})
+		var apiErr *client.APIError
+		if !errors.As(err, &apiErr) || apiErr.ExitCode() != 3 || !strings.Contains(err.Error(), name) {
+			t.Errorf("invalid %s: err = %v, want validation exit 3 naming the flag", name, err)
+		}
+		*flag = ""
 	}
 }
 
