@@ -2,10 +2,12 @@ package commands
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/url"
 	"os"
 	"strconv"
+	"strings"
 	"sync"
 
 	"github.com/nicolasacchi/pmx/internal/client"
@@ -17,6 +19,8 @@ import (
 // one call, "what happened to this person's recent mail?" by fanning out:
 //   - recent outbound messages to the recipient (status + timeline)
 //   - any bounces for the address (a hard bounce silently suppresses future OTP)
+//   - the suppressions of the address on every sending stream (an address can
+//     be suppressed by hand, without any bounce)
 // OTP is sent over SMTP but Postmark tracks it identically, so this works even
 // though the OTP mailer may not set an X-PM-Tag.
 
@@ -36,12 +40,13 @@ var otpCmd = &cobra.Command{
   pmx otp customer@example.com --from 7d --limit 20
 
 Returns recent outbound messages to the address with their delivery status,
-the event timeline of the most recent one, and any bounce/suppression that
-would silently drop further mail. If one of the two lookups fails, its error is
-in the result; if both fail (for example a rejected token), the command fails.
+the event timeline of the most recent one, and any bounce or suppression
+(on every transactional and broadcast stream) that would silently drop further
+mail. If one of the three lookups fails, its error is in the result; if all of
+them fail (for example a rejected token), the command fails.
 
---from and --to select the messages only. Bounces are always searched without
-dates, because an old hard bounce still blocks new mail. At most 50 messages
+--from and --to select the messages only. Bounces and suppressions are always
+searched without dates, because an old one still blocks new mail. At most 50 messages
 are returned, which is also the default and the meaning of --limit 0.`,
 	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
@@ -69,7 +74,7 @@ are returned, which is also the default and the meaning of --limit 0.`,
 		result := map[string]any{"recipient": email}
 		var mu sync.Mutex
 		var wg sync.WaitGroup
-		probeErrs := make([]error, 2)
+		probeErrs := make([]error, 3)
 
 		// Recent outbound messages to this recipient.
 		wg.Add(1)
@@ -98,7 +103,11 @@ are returned, which is also the default and the meaning of --limit 0.`,
 			// Timeline of the most recent message.
 			latestID := firstMessageID(msgs)
 			if latestID != "" {
-				if det, err := c.Get(ctx(), client.ScopeServer, "messages/outbound/"+url.PathEscape(latestID)+"/details", nil); err == nil {
+				if det, err := c.Get(ctx(), client.ScopeServer, "messages/outbound/"+url.PathEscape(latestID)+"/details", nil); err != nil {
+					mu.Lock()
+					result["latest_events_error"] = err.Error()
+					mu.Unlock()
+				} else {
 					var d struct {
 						MessageEvents json.RawMessage `json:"MessageEvents"`
 					}
@@ -139,6 +148,24 @@ are returned, which is also the default and the meaning of --limit 0.`,
 			mu.Unlock()
 		}()
 
+		// Suppressions of this address on every stream that sends.
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			found, err := findSuppressions(c, email)
+			probeErrs[2] = err
+			mu.Lock()
+			defer mu.Unlock()
+			if err != nil {
+				result["suppressions_error"] = err.Error()
+				if len(found) == 0 {
+					return // unknown, not "none"
+				}
+			}
+			result["suppressions"] = found
+			result["suppression_count"] = len(found)
+		}()
+
 		wg.Wait()
 		if err := allFailed(probeErrs); err != nil {
 			return err
@@ -146,6 +173,45 @@ are returned, which is also the default and the meaning of --limit 0.`,
 		out, _ := json.Marshal(result)
 		return printData("", out)
 	},
+}
+
+// findSuppressions returns the suppressions of an address on all transactional
+// and broadcast streams, each with its stream id in MessageStream. When some
+// streams cannot be read it returns the others together with the error.
+func findSuppressions(c *client.Client, email string) ([]map[string]any, error) {
+	data, err := serverGet(c, "message-streams", nil)
+	if err != nil {
+		return nil, err
+	}
+	var list struct {
+		MessageStreams []struct{ ID, MessageStreamType string }
+	}
+	if err := json.Unmarshal(data, &list); err != nil {
+		return nil, fmt.Errorf("read the message streams: %w", err)
+	}
+	found := []map[string]any{}
+	var errs []error
+	for _, stream := range list.MessageStreams {
+		if strings.EqualFold(stream.MessageStreamType, "Inbound") {
+			continue
+		}
+		data, err := serverGet(c, "message-streams/"+url.PathEscape(stream.ID)+"/suppressions/dump", url.Values{"EmailAddress": {email}})
+		var dump struct{ Suppressions []map[string]any }
+		if err == nil {
+			err = json.Unmarshal(data, &dump)
+		}
+		if err != nil {
+			errs = append(errs, fmt.Errorf("stream %s: %w", stream.ID, err))
+			continue
+		}
+		for _, s := range dump.Suppressions {
+			if addr, _ := s["EmailAddress"].(string); strings.EqualFold(addr, email) {
+				s["MessageStream"] = stream.ID
+				found = append(found, s)
+			}
+		}
+	}
+	return found, errors.Join(errs...)
 }
 
 // firstMessageID returns the MessageID of the first element of a messages array.

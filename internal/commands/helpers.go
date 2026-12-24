@@ -127,6 +127,24 @@ func allFailed(errs []error) error {
 	return first
 }
 
+// ReportedError fails a command whose answer is already on stdout: main prints it
+// on stderr only, so that stdout stays one JSON document.
+type ReportedError struct{ msg string }
+
+func (e *ReportedError) Error() string { return e.msg }
+
+// refusedError returns the error for the items that Postmark refused in an
+// answer with HTTP 200 (nil when there are none), and lists them on stderr.
+func refusedError(what string, refused []string, total int) error {
+	if len(refused) == 0 {
+		return nil
+	}
+	for _, r := range refused {
+		fmt.Fprintln(os.Stderr, "  refused:", r)
+	}
+	return &ReportedError{msg: fmt.Sprintf("Postmark refused %d of %d %s", len(refused), total, what)}
+}
+
 // gateWrite is the standard preamble for a destructive verb: --dry-run prints
 // and returns handled=true; otherwise the confirm gate runs. Returns handled to
 // tell the caller to return immediately (with err).

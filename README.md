@@ -59,8 +59,8 @@ account_token = "..."
 # Everything about a recipient's recent mail in one shot:
 pmx otp customer@example.com --from 7d
 
-# --from/--to select the messages (at most 50); bounces are searched without
-# dates, because an old hard bounce still blocks new mail.
+# --from/--to select the messages (at most 50); bounces and suppressions (on
+# every sending stream) are searched without dates: an old one still blocks mail.
 
 # Or step by step:
 pmx messages outbound --recipient customer@example.com --from 2d
@@ -154,6 +154,10 @@ commands unwrap the `{TotalCount, <Key>: [...]}` envelope to the bare array so
 `otp` and `overview` run several requests: a single failure is reported in the
 JSON as `<name>_error` with exit 0; when all of them fail, the command fails with
 the code above.
+
+`email send-batch` and `suppressions create/delete` exit 1 when Postmark refuses
+some messages or addresses (it answers HTTP 200 for them). The full answer is on
+stdout, the reasons are on stderr.
 
 ## Write safety
 

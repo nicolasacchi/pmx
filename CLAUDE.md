@@ -31,8 +31,8 @@ probes both scopes.
 
 OTP mail is sent over SMTP but Postmark tracks it identically, so the Messages
 API gives full delivery visibility. `pmx otp <email>` fans out (messages +
-latest event timeline + bounces) in one call. `--from`/`--to` apply to the
-messages only (max 50); bounces are never date-filtered. Composite commands
+latest event timeline + bounces + suppressions on every sending stream) in one call. `--from`/`--to` apply to the
+messages only (max 50); bounces and suppressions are never date-filtered. Composite commands
 (`otp`, `overview`) return an error only when every probe failed (`allFailed`). Caveat: `--tag otp` only works if
 the sender sets an `X-PM-Tag` header (the OTP mailer may not) — fall back to
 `--recipient` + `--subject`.
@@ -49,6 +49,10 @@ the sender sets an `X-PM-Tag` header (the OTP mailer may not) — fall back to
 `0` ok · `1` generic/network · `2` auth (401/403/missing token) · `3` validation
 (HTTP 400/409/**422**/bad args) · `4` not found · `5` rate limited · `6` write refused
 (`write_locked`, needs `--yes`).
+
+Some writes answer HTTP 200 with a refusal per item (`email/batch`: `ErrorCode`,
+suppressions: `Status: Failed`). Print the body, then return `refusedError`: exit 1,
+message on stderr only.
 
 ## Write safety
 

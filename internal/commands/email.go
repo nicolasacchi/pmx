@@ -1,6 +1,7 @@
 package commands
 
 import (
+	"encoding/json"
 	"fmt"
 
 	"github.com/nicolasacchi/pmx/internal/client"
@@ -170,6 +171,10 @@ var emailSendBatchCmd = &cobra.Command{
 an array of message objects (same shape as the /email payload; '-' = stdin).
 This is a WRITE — re-run with --yes to send, or --dry-run to preview.
 
+The result of each message is printed in the order of the file. If Postmark
+rejects any of them, the reasons go to stderr and the exit code is 1; the other
+messages are sent, so do not send the whole file again.
+
 Examples:
   pmx email send-batch --file batch.json --yes
   cat batch.json | pmx email send-batch --file - --dry-run`,
@@ -192,8 +197,30 @@ Examples:
 		if err != nil {
 			return err
 		}
-		return printData("", data)
+		if err := printData("", data); err != nil {
+			return err
+		}
+		return batchError(data)
 	},
+}
+
+// batchError fails when Postmark rejected messages of a batch: it answers 200
+// and gives each message its own ErrorCode, 0 when it was accepted.
+func batchError(data json.RawMessage) error {
+	var results []struct {
+		ErrorCode int
+		Message   string
+	}
+	if json.Unmarshal(data, &results) != nil {
+		return nil
+	}
+	var refused []string
+	for i, r := range results {
+		if r.ErrorCode != 0 {
+			refused = append(refused, fmt.Sprintf("message %d: ErrorCode %d: %s", i+1, r.ErrorCode, r.Message))
+		}
+	}
+	return refusedError("messages", refused, len(results))
 }
 
 // emailSetIfNonEmpty adds a string field to the request body only when non-empty
