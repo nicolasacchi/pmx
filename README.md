@@ -59,6 +59,9 @@ account_token = "..."
 # Everything about a recipient's recent mail in one shot:
 pmx otp customer@example.com --from 7d
 
+# --from/--to select the messages (at most 50); bounces are searched without
+# dates, because an old hard bounce still blocks new mail.
+
 # Or step by step:
 pmx messages outbound --recipient customer@example.com --from 2d
 pmx messages outbound events <message-id>     # delivery / open / bounce timeline
@@ -147,6 +150,10 @@ commands unwrap the `{TotalCount, <Key>: [...]}` envelope to the bare array so
 | 4 | Not found (404) |
 | 5 | Rate limited (429) |
 | 6 | Write refused — needs `--yes` (`write_locked`) |
+
+`otp` and `overview` run several requests: a single failure is reported in the
+JSON as `<name>_error` with exit 0; when all of them fail, the command fails with
+the code above.
 
 ## Write safety
 

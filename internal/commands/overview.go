@@ -19,7 +19,8 @@ var overviewCmd = &cobra.Command{
 recent outbound stats, the count of inactive bounces, and the configured
 message streams — and emit them as a single JSON object. Each probe reports
 independently: a failing call lands under "<name>_error" instead of aborting
-the snapshot.
+the snapshot. When every probe fails (for example a rejected token), the error
+is returned with its exit code and no snapshot is printed.
 
 Examples:
   pmx overview
@@ -34,6 +35,7 @@ Examples:
 		result := map[string]any{}
 		var mu sync.Mutex
 		var wg sync.WaitGroup
+		probeErrs := make([]error, 4)
 
 		// Delivery stats (bounce rate / inactive totals).
 		wg.Add(1)
@@ -41,6 +43,7 @@ Examples:
 			defer wg.Done()
 			data, err := serverGet(c, "deliverystats", nil)
 			if err != nil {
+				probeErrs[0] = err
 				mu.Lock()
 				result["delivery_stats_error"] = err.Error()
 				mu.Unlock()
@@ -59,6 +62,7 @@ Examples:
 			defer wg.Done()
 			data, err := serverGet(c, "stats/outbound", nil)
 			if err != nil {
+				probeErrs[1] = err
 				mu.Lock()
 				result["outbound_stats_error"] = err.Error()
 				mu.Unlock()
@@ -71,23 +75,29 @@ Examples:
 			mu.Unlock()
 		}()
 
-		// Recent inactive bounces — report just the count for the snapshot.
+		// Inactive bounces: the snapshot only needs the server's total, so one
+		// row is requested and TotalCount is read.
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
 			p := url.Values{}
 			p.Set("inactive", "true")
-			p.Set("count", "20")
+			p.Set("count", "1")
 			p.Set("offset", "0")
 			data, err := serverGet(c, "bounces", p)
 			if err != nil {
+				probeErrs[2] = err
 				mu.Lock()
 				result["inactive_bounces_error"] = err.Error()
 				mu.Unlock()
 				return
 			}
+			var page struct {
+				TotalCount int `json:"TotalCount"`
+			}
+			_ = json.Unmarshal(data, &page)
 			mu.Lock()
-			result["inactive_bounces"] = jsonLen(extractListFixed(data, "Bounces"))
+			result["inactive_bounces"] = page.TotalCount
 			mu.Unlock()
 		}()
 
@@ -97,6 +107,7 @@ Examples:
 			defer wg.Done()
 			data, err := serverGet(c, "message-streams", nil)
 			if err != nil {
+				probeErrs[3] = err
 				mu.Lock()
 				result["streams_error"] = err.Error()
 				mu.Unlock()
@@ -110,6 +121,9 @@ Examples:
 		}()
 
 		wg.Wait()
+		if err := allFailed(probeErrs); err != nil {
+			return err
+		}
 
 		out, _ := json.Marshal(result)
 		return printData("", out)

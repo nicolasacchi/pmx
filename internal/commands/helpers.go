@@ -3,6 +3,7 @@ package commands
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/url"
@@ -107,6 +108,23 @@ func addDateParams(p url.Values) error {
 		p.Set("todate", to)
 	}
 	return nil
+}
+
+// allFailed is for composite commands whose probes report independently: it
+// returns nil unless every probe failed, and then the first API error (which
+// carries the exit code), or the first error of any kind.
+func allFailed(errs []error) error {
+	var first error
+	for _, err := range errs {
+		if err == nil {
+			return nil
+		}
+		var apiErr, firstAPI *client.APIError
+		if first == nil || (errors.As(err, &apiErr) && !errors.As(first, &firstAPI)) {
+			first = err
+		}
+	}
+	return first
 }
 
 // gateWrite is the standard preamble for a destructive verb: --dry-run prints

@@ -7,9 +7,11 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"syscall"
 
 	"github.com/BurntSushi/toml"
 	cliconfig "github.com/nicolasacchi/clicore/config"
@@ -24,6 +26,10 @@ type Config struct {
 	DefaultProject string              `toml:"default_project,omitempty"`
 	Projects       map[string]*Project `toml:"projects,omitempty"`
 }
+
+// ErrNoConfig means the config file does not exist yet. Any other load error
+// means a file that exists but cannot be read or parsed.
+var ErrNoConfig = errors.New("no config file found — run 'pmx config add' to create one")
 
 func configFilePath() (string, error) {
 	home, err := os.UserHomeDir()
@@ -40,7 +46,10 @@ func loadConfigFile() (*Config, error) {
 	}
 	var cfg Config
 	if _, err := toml.DecodeFile(path, &cfg); err != nil {
-		return nil, err
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, ErrNoConfig
+		}
+		return nil, fmt.Errorf("cannot read %s: %w", path, cliconfig.SafeParseError(err))
 	}
 	return &cfg, nil
 }
@@ -73,6 +82,29 @@ func resolveProject(cfg *Config, projectFlag string) *Project {
 	return nil
 }
 
+// projectFor returns the project to read credentials from, nil when there is
+// none. A file that is there but cannot be read is an error, and so is a
+// --project that is not in it: falling back to the environment would use the
+// credentials of another account without a word.
+func projectFor(projectFlag string) (*Project, error) {
+	cfg, err := loadConfigFile()
+	if err != nil {
+		_, pathErr := configFilePath()
+		if pathErr == nil && !errors.Is(err, ErrNoConfig) && !errors.Is(err, syscall.ENOTDIR) {
+			return nil, err
+		}
+		if projectFlag != "" {
+			return nil, fmt.Errorf("project %q not found: there is no config file", projectFlag)
+		}
+		return nil, nil
+	}
+	p := resolveProject(cfg, projectFlag)
+	if p == nil && projectFlag != "" {
+		return nil, fmt.Errorf("project %q not found in the config file ('pmx config list' shows the names)", projectFlag)
+	}
+	return p, nil
+}
+
 // Credentials holds the resolved Postmark tokens (either may be empty).
 type Credentials struct {
 	ServerToken  string
@@ -80,11 +112,11 @@ type Credentials struct {
 }
 
 // LoadCredentials resolves both tokens from flag > env > config file. It never
-// errors on a missing token — the per-scope check happens at request time.
+// fails for a missing token — the per-scope check happens at request time.
 func LoadCredentials(serverFlag, accountFlag, projectFlag string) (*Credentials, error) {
-	var p *Project
-	if cfg, err := loadConfigFile(); err == nil {
-		p = resolveProject(cfg, projectFlag)
+	p, err := projectFor(projectFlag)
+	if err != nil {
+		return nil, err
 	}
 	return &Credentials{
 		ServerToken:  cliconfig.FirstNonEmpty(serverFlag, os.Getenv("POSTMARK_SERVER_TOKEN"), tokenOf(p, ScopeServerToken)),
@@ -116,8 +148,12 @@ func tokenOf(p *Project, kind tokenKind) string {
 // yields a project holding both, instead of the second call wiping the first.
 func AddProject(name, serverToken, accountToken string) error {
 	cfg, err := loadConfigFile()
-	if err != nil {
+	if errors.Is(err, ErrNoConfig) {
 		cfg = &Config{}
+	} else if err != nil {
+		// The file exists but cannot be read or parsed: saving an empty config
+		// over it would erase every stored token.
+		return err
 	}
 	if cfg.Projects == nil {
 		cfg.Projects = make(map[string]*Project)
@@ -150,7 +186,7 @@ func CheckProject(name string) error {
 func loadExistingProject(name string) (*Config, error) {
 	cfg, err := loadConfigFile()
 	if err != nil {
-		return nil, fmt.Errorf("no config file found")
+		return nil, err
 	}
 	if _, ok := cfg.Projects[name]; !ok {
 		return nil, fmt.Errorf("project %q not found", name)
