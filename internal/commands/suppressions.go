@@ -1,6 +1,9 @@
 package commands
 
 import (
+	"encoding/json"
+	"strings"
+
 	"github.com/nicolasacchi/pmx/internal/client"
 	"github.com/spf13/cobra"
 )
@@ -87,7 +90,7 @@ Examples:
 		if err != nil {
 			return err
 		}
-		return printData("", data)
+		return printSuppressionResult(data)
 	},
 }
 
@@ -117,6 +120,28 @@ Examples:
 		if err != nil {
 			return err
 		}
-		return printData("", data)
+		return printSuppressionResult(data)
 	},
+}
+
+// printSuppressionResult prints the answer of create and delete, then fails if
+// an address was refused: Postmark answers 200 and reports the refusal in the
+// Status of each address.
+func printSuppressionResult(data json.RawMessage) error {
+	if err := printData("", data); err != nil {
+		return err
+	}
+	var res struct {
+		Suppressions []struct{ Status, Message string }
+	}
+	if json.Unmarshal(data, &res) != nil {
+		return nil
+	}
+	var refused []string
+	for _, s := range res.Suppressions {
+		if strings.EqualFold(s.Status, "Failed") {
+			refused = append(refused, s.Message)
+		}
+	}
+	return refusedError("addresses", refused, len(res.Suppressions))
 }
