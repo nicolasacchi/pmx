@@ -86,8 +86,20 @@ func printData(command string, data []byte) error {
 
 // fromDate / toDate resolve the --from / --to flags to Postmark YYYY-MM-DD
 // filters (empty string when the flag is unset → no date filter).
-func fromDate() (string, error) { return timeparse.ParseDate(fromFlag) }
-func toDate() (string, error)   { return timeparse.ParseDate(toFlag) }
+func fromDate() (string, error) { return dateFlag("--from", fromFlag) }
+func toDate() (string, error)   { return dateFlag("--to", toFlag) }
+
+// dateFlag parses one date flag; a value it cannot read is a validation error.
+func dateFlag(name, value string) (string, error) {
+	date, err := timeparse.ParseDate(value)
+	if err != nil {
+		return "", &client.APIError{
+			StatusCode: 422, // pmx maps 422 to exit 3 (validation)
+			Detail:     name + ": " + err.Error(),
+		}
+	}
+	return date, nil
+}
 
 func init() {
 	pf := rootCmd.PersistentFlags()
