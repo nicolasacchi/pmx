@@ -79,7 +79,7 @@ var configListCmd = &cobra.Command{
 	RunE: func(cmd *cobra.Command, args []string) error {
 		cfg, err := config.ListProjects()
 		if err != nil {
-			return fmt.Errorf("no config file found — run 'pmx config add' to create one")
+			return err
 		}
 		if len(cfg.Projects) == 0 {
 			_, _ = fmt.Fprintln(cmd.OutOrStdout(), "No projects configured")
@@ -125,7 +125,7 @@ var configCurrentCmd = &cobra.Command{
 	RunE: func(cmd *cobra.Command, args []string) error {
 		cfg, err := config.ListProjects()
 		if err != nil {
-			return fmt.Errorf("no config file found")
+			return err
 		}
 		if cfg.DefaultProject == "" {
 			_, _ = fmt.Fprintln(cmd.OutOrStdout(), "No default project set")

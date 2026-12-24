@@ -31,7 +31,9 @@ probes both scopes.
 
 OTP mail is sent over SMTP but Postmark tracks it identically, so the Messages
 API gives full delivery visibility. `pmx otp <email>` fans out (messages +
-latest event timeline + bounces) in one call. Caveat: `--tag otp` only works if
+latest event timeline + bounces) in one call. `--from`/`--to` apply to the
+messages only (max 50); bounces are never date-filtered. Composite commands
+(`otp`, `overview`) return an error only when every probe failed (`allFailed`). Caveat: `--tag otp` only works if
 the sender sets an `X-PM-Tag` header (the OTP mailer may not) — fall back to
 `--recipient` + `--subject`.
 

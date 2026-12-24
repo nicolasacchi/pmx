@@ -1,6 +1,7 @@
 package commands
 
 import (
+	"github.com/nicolasacchi/clicore/cobrahelp"
 	cliout "github.com/nicolasacchi/clicore/output"
 	"github.com/nicolasacchi/pmx/internal/client"
 	"github.com/nicolasacchi/pmx/internal/config"
@@ -59,7 +60,7 @@ func SetVersion(v string) {
 }
 
 func Execute() error {
-	return rootCmd.Execute()
+	return cobrahelp.Execute(rootCmd)
 }
 
 // getClient builds a Postmark client from the resolved credentials. Both tokens

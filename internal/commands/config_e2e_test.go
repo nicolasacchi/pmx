@@ -112,3 +112,39 @@ func TestConfigDryRunExistingProjectLeavesConfigUntouched(t *testing.T) {
 		t.Errorf("dry-run modified the config file")
 	}
 }
+
+// A config file that exists but does not parse must never be replaced: it still
+// holds the user's tokens.
+func TestConfigRefusesUnparsableFile(t *testing.T) {
+	const broken = "[projects.old]\nserver_token = \"keep-this-secret\"\naccount_token = \"unclosed\n"
+	for _, args := range [][]string{
+		{"config", "add", "new", "--server-token", "tok"},
+		{"config", "use", "old"},
+		{"config", "remove", "old"},
+		{"config", "list"},
+		{"config", "current"},
+	} {
+		home := t.TempDir()
+		t.Setenv("HOME", home)
+		path := filepath.Join(home, ".config", "pmx", "config.toml")
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(broken), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		restore := silenceStdout()
+		resetFlags(rootCmd)
+		rootCmd.SetArgs(args)
+		err := rootCmd.Execute()
+		restore()
+		if err == nil || !strings.Contains(err.Error(), "cannot read "+path) {
+			t.Errorf("%v: err = %v, want a parse error that names the file", args, err)
+		} else if strings.Contains(err.Error(), "keep-this-secret") {
+			t.Errorf("%v: the error shows a token: %v", args, err)
+		}
+		if after, _ := os.ReadFile(path); string(after) != broken {
+			t.Errorf("%v: the file was changed", args)
+		}
+	}
+}

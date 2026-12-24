@@ -2,7 +2,9 @@ package commands
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/url"
+	"os"
 	"strconv"
 	"sync"
 
@@ -18,6 +20,9 @@ import (
 // OTP is sent over SMTP but Postmark tracks it identically, so this works even
 // though the OTP mailer may not set an X-PM-Tag.
 
+// otpMaxMessages is the most messages one otp trace asks for.
+const otpMaxMessages = 50
+
 func init() {
 	rootCmd.AddCommand(otpCmd)
 }
@@ -32,9 +37,18 @@ var otpCmd = &cobra.Command{
 
 Returns recent outbound messages to the address with their delivery status,
 the event timeline of the most recent one, and any bounce/suppression that
-would silently drop further mail.`,
+would silently drop further mail. If one of the two lookups fails, its error is
+in the result; if both fail (for example a rejected token), the command fails.
+
+--from and --to select the messages only. Bounces are always searched without
+dates, because an old hard bounce still blocks new mail. At most 50 messages
+are returned, which is also the default and the meaning of --limit 0.`,
 	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
+		dates := url.Values{}
+		if err := addDateParams(dates); err != nil {
+			return err
+		}
 		c, err := getClient(cmd)
 		if err != nil {
 			return err
@@ -42,27 +56,32 @@ would silently drop further mail.`,
 		email := args[0]
 
 		count := limitFlag
-		if count <= 0 || count > 50 {
-			count = 10
+		if count <= 0 {
+			count = otpMaxMessages
+		}
+		if count > otpMaxMessages {
+			count = otpMaxMessages
+			if !quietFlag {
+				fmt.Fprintf(os.Stderr, "note: --limit %d lowered to %d, the maximum for otp; use 'pmx messages outbound --recipient' for more\n", limitFlag, otpMaxMessages)
+			}
 		}
 
 		result := map[string]any{"recipient": email}
 		var mu sync.Mutex
 		var wg sync.WaitGroup
+		probeErrs := make([]error, 2)
 
 		// Recent outbound messages to this recipient.
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			params := url.Values{}
+			params := dates
 			params.Set("recipient", email)
 			params.Set("count", strconv.Itoa(count))
 			params.Set("offset", "0")
-			if from, err := fromDate(); err == nil && from != "" {
-				params.Set("fromdate", from)
-			}
 			data, err := c.Get(ctx(), client.ScopeServer, "messages/outbound", params)
 			if err != nil {
+				probeErrs[0] = err
 				mu.Lock()
 				result["messages_error"] = err.Error()
 				mu.Unlock()
@@ -105,6 +124,7 @@ would silently drop further mail.`,
 			params.Set("offset", "0")
 			data, err := c.Get(ctx(), client.ScopeServer, "bounces", params)
 			if err != nil {
+				probeErrs[1] = err
 				mu.Lock()
 				result["bounces_error"] = err.Error()
 				mu.Unlock()
@@ -120,6 +140,9 @@ would silently drop further mail.`,
 		}()
 
 		wg.Wait()
+		if err := allFailed(probeErrs); err != nil {
+			return err
+		}
 		out, _ := json.Marshal(result)
 		return printData("", out)
 	},
