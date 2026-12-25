@@ -56,7 +56,7 @@ func TestE2EServerEdit(t *testing.T) {
 	if err != nil {
 		t.Fatalf("err: %v", err)
 	}
-	if cr.Method != "PATCH" || cr.Path != "/server" {
+	if cr.Method != "PUT" || cr.Path != "/server" {
 		t.Errorf("method/path = %s %s", cr.Method, cr.Path)
 	}
 	if !strings.Contains(string(cr.Body), `"TrackOpens":true`) {

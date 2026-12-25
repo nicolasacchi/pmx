@@ -31,8 +31,8 @@ func TestE2ESuppressionsListStream(t *testing.T) {
 	if err != nil {
 		t.Fatalf("err: %v", err)
 	}
-	if cr.Path != "/message-streams/broadcast/suppressions/dump" {
-		t.Errorf("path = %s", cr.Path)
+	if cr.Paths[0] != "/message-streams/broadcast/suppressions/dump" {
+		t.Errorf("paths = %s", cr.Paths)
 	}
 }
 

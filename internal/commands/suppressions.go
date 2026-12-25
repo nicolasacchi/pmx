@@ -2,7 +2,10 @@ package commands
 
 import (
 	"encoding/json"
+	"fmt"
+	"net/url"
 	"strings"
+	"time"
 
 	"github.com/nicolasacchi/pmx/internal/client"
 	"github.com/spf13/cobra"
@@ -47,8 +50,14 @@ var suppressionsListCmd = &cobra.Command{
 	Long: `List the suppression dump for a message stream — recipients Postmark will
 not send to (hard bounces, spam complaints, or manual suppressions).
 
+--from and --to select by the day the suppression was created, both days
+included; a day is a UTC day. Postmark sends the whole list at once: --offset and
+--limit cut it here.
+
 Examples:
   pmx suppressions list
+  pmx suppressions list --from 7d
+  pmx suppressions list --from 2026-06-01 --to 2026-06-01
   pmx suppressions list --stream broadcast
   pmx suppressions list --jq '#.{email:EmailAddress,reason:SuppressionReason}'`,
 	RunE: func(cmd *cobra.Command, args []string) error {
@@ -56,12 +65,80 @@ Examples:
 		if err != nil {
 			return err
 		}
-		data, err := serverGet(c, "message-streams/"+suppressionsStream+"/suppressions/dump", nil)
+		params := url.Values{}
+		if err := addDateParams(params); err != nil {
+			return err
+		}
+		to := params.Get("todate")
+		if to != "" {
+			next, err := dayAfter(to)
+			if err != nil {
+				return err
+			}
+			params.Set("todate", next)
+		}
+		if offsetFlag < 0 {
+			return validationError(fmt.Sprintf("--offset must be 0 or more, got %d", offsetFlag), "")
+		}
+		data, err := serverGet(c, suppressionsPath("/dump"), params)
 		if err != nil {
 			return err
 		}
-		return printData("suppressions.list", extractList(data, "Suppressions"))
+		rows := createdUpTo(extractList(data, "Suppressions"), to)
+		if jsonLen(rows) == 0 && cmd.Flags().Changed("stream") {
+			if err := checkStream(c, suppressionsStream); err != nil {
+				return err
+			}
+		}
+		return printData("suppressions.list", skipRows(rows, offsetFlag))
 	},
+}
+
+// suppressionsPath is the path of the selected stream's suppressions.
+func suppressionsPath(suffix string) string {
+	return "message-streams/" + url.PathEscape(suppressionsStream) + "/suppressions" + suffix
+}
+
+// dayAfter returns the day that follows a YYYY-MM-DD day. The suppression dump
+// ends at 00:00 UTC of its todate, although Postmark documents it as inclusive:
+// to get a whole day, ask for the next one.
+func dayAfter(day string) (string, error) {
+	t, err := time.Parse(time.DateOnly, day)
+	if err != nil {
+		return "", err
+	}
+	return t.AddDate(0, 0, 1).Format(time.DateOnly), nil
+}
+
+// createdUpTo drops the suppressions created after the given UTC day ("" keeps
+// them all), so that the result of dayAfter stays right if Postmark ever makes
+// its bound inclusive. A row without a readable date stays.
+func createdUpTo(rows json.RawMessage, day string) json.RawMessage {
+	var arr []json.RawMessage
+	if day == "" || json.Unmarshal(rows, &arr) != nil {
+		return rows
+	}
+	kept := []json.RawMessage{}
+	for _, row := range arr {
+		var s struct{ CreatedAt time.Time }
+		if json.Unmarshal(row, &s) == nil && s.CreatedAt.UTC().Format(time.DateOnly) > day {
+			continue
+		}
+		kept = append(kept, row)
+	}
+	out, _ := json.Marshal(kept) // encoding raw rows cannot fail
+	return out
+}
+
+// skipRows drops the first n elements of a JSON array.
+func skipRows(rows json.RawMessage, n int) json.RawMessage {
+	var arr []json.RawMessage
+	if n == 0 || json.Unmarshal(rows, &arr) != nil {
+		return rows
+	}
+	// Encoding raw rows cannot fail; past the end the result is [].
+	out, _ := json.Marshal(append([]json.RawMessage{}, arr[min(n, len(arr)):]...))
+	return out
 }
 
 var suppressionsCreateCmd = &cobra.Command{
@@ -86,7 +163,7 @@ Examples:
 				{"EmailAddress": suppressionsCreateEmail},
 			},
 		}
-		data, err := c.Post(ctx(), client.ScopeServer, "message-streams/"+suppressionsStream+"/suppressions", body)
+		data, err := c.Post(ctx(), client.ScopeServer, suppressionsPath(""), body)
 		if err != nil {
 			return err
 		}
@@ -116,7 +193,7 @@ Examples:
 				{"EmailAddress": suppressionsDeleteEmail},
 			},
 		}
-		data, err := c.Post(ctx(), client.ScopeServer, "message-streams/"+suppressionsStream+"/suppressions/delete", body)
+		data, err := c.Post(ctx(), client.ScopeServer, suppressionsPath("/delete"), body)
 		if err != nil {
 			return err
 		}

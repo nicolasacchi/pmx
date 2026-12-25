@@ -109,7 +109,7 @@ func init() {
 	pf.BoolVar(&jsonFlag, "json", false, "Force JSON output (auto-enabled when stdout is not a TTY)")
 	pf.StringVar(&jqFlag, "jq", "", "Apply a gjson path filter to JSON output (gjson syntax, not jq)")
 	pf.BoolVarP(&verboseFlag, "verbose", "v", false, "Print request/response details to stderr (PII redacted)")
-	pf.BoolVarP(&quietFlag, "quiet", "q", false, "Suppress non-error output")
+	pf.BoolVarP(&quietFlag, "quiet", "q", false, "Suppress notes on stderr (warnings and errors stay)")
 	pf.StringVar(&fromFlag, "from", "", "Date filter start (e.g. 7d, 24h, 2026-06-01, now); date-granular")
 	pf.StringVar(&toFlag, "to", "", "Date filter end (e.g. now, 2026-06-29)")
 	pf.IntVar(&limitFlag, "limit", 50, "Max results to return (Postmark 'count', max 500; agent default 100 under CLAUDECODE)")

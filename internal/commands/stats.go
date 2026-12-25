@@ -1,6 +1,7 @@
 package commands
 
 import (
+	"encoding/json"
 	"net/url"
 
 	"github.com/spf13/cobra"
@@ -62,8 +63,27 @@ func statsRun(path string) func(cmd *cobra.Command, args []string) error {
 		if err != nil {
 			return err
 		}
+		if statsAllZero(data) {
+			if err := checkStream(c, statsStream); err != nil {
+				return err
+			}
+		}
 		return printData("", data)
 	}
+}
+
+// statsAllZero reports whether no total of the aggregate object is above zero.
+func statsAllZero(data json.RawMessage) bool {
+	var totals map[string]any
+	if json.Unmarshal(data, &totals) != nil {
+		return false
+	}
+	for _, v := range totals {
+		if n, ok := v.(float64); ok && n > 0 {
+			return false
+		}
+	}
+	return true
 }
 
 var statsOutboundCmd = &cobra.Command{

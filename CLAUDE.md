@@ -44,6 +44,12 @@ the sender sets an `X-PM-Tag` header (the OTP mailer may not) — fall back to
 - **`CLAUDECODE=1`** → JSON + 100-row cap with a `note:` on stderr (`--limit N`, up to 500, for more).
 - List commands unwrap Postmark's `{TotalCount, <Key>:[...]}` envelope to the bare array.
 
+Postmark answers an unknown `--stream` with an empty list or zeros: when the result is
+empty, call `checkStream(c, id)` before `printData` (exit 3 if the stream does not exist, a warning if it is archived, also with `-q`).
+On the suppressions dump `todate` ends at 00:00 UTC of its day, unlike the documentation: `suppressions list` sends the day
+after and filters locally. Do not move that into `addDateParams`, which other endpoints share.
+It ignores an unknown message `status` too, so `messagesCheckStatus` refuses it.
+
 ## Exit codes (fleet-canonical, `clicore/cierrors`)
 
 `0` ok · `1` generic/network · `2` auth (401/403/missing token) · `3` validation

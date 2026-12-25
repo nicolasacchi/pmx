@@ -135,7 +135,8 @@ var streamsArchiveCmd = &cobra.Command{
 	Use:   "archive <id>",
 	Short: "Archive a message stream (begins the deletion grace period)",
 	Long: `Archive a message stream. Postmark schedules it for deletion after a
-grace period; until then it can be unarchived from the Postmark UI.
+grace period; until then it can be unarchived in the Postmark UI or through the
+API (POST /message-streams/<id>/unarchive). pmx has no command for that.
 
 Examples:
   pmx streams archive old-broadcasts --yes

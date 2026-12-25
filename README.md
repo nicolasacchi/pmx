@@ -91,7 +91,7 @@ pmx bounces deliverystats
 
 pmx stats outbound|sends|bounces|spam|opens|clicks [--from --to --tag --stream]
 
-pmx suppressions list   --stream outbound
+pmx suppressions list   --stream outbound [--from --to --offset]
 pmx suppressions create --email x@y.com --stream outbound --yes
 pmx suppressions delete --email x@y.com --stream outbound --yes   # reactivates
 
@@ -193,6 +193,22 @@ internal/
 - **Pagination** is `count` + `offset`, max 500/page; `--limit` above 500 is a
   validation error (exit 3), no auto-paging. When more rows exist than were
   returned, stderr says `note: showing N of TOTAL ...` (stdout stays the bare array).
+- **`suppressions list`** gets the whole list in one answer: `--from`/`--to` select
+  by the UTC day the suppression was created, both days included; `--offset` and
+  `--limit` cut the list locally. Postmark's own `todate` leaves its day out here,
+  although documented as inclusive, so pmx asks for the day after and drops the
+  rows that are too late.
+- **`email send-template`** needs `--model-file`, because Postmark requires the
+  template model. For a template without variables the file contains `{}`.
+- **`messages outbound --status`** takes `queued`, `sent`, `processed` (same as
+  `sent`) and `bounced`. Postmark ignores any other value and returns every
+  message, so pmx refuses it (exit 3). There is no filter for delivered messages:
+  see `messages outbound events <id>`.
+- **Unknown `--stream`**: Postmark answers an empty list or zeros. When a result
+  with `--stream` is empty, `suppressions list`, `messages outbound` and `stats`
+  look the stream up once and exit 3 if it does not exist; if it is archived
+  (`streams list` leaves those out) a warning on stderr says so,
+  also with `-q`.
 - **Retries**: 429 is retried for any method (`Retry-After`, capped at 60s).
   Network errors and 5xx are retried only for GET/PUT/DELETE and read-only POSTs
   (`templates validate`); writes (sends included) are never re-sent.

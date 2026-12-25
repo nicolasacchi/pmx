@@ -45,7 +45,7 @@ Examples:
 var serverEditCmd = &cobra.Command{
 	Use:   "edit --file <body.json>",
 	Short: "Edit the current server's settings",
-	Long: `Update the current server's settings from a JSON body (PATCH /server).
+	Long: `Update the current server's settings from a JSON body (PUT /server).
 Only the fields present in the body are changed.
 
 Examples:
@@ -64,7 +64,7 @@ Examples:
 		if err != nil {
 			return err
 		}
-		data, err := c.Patch(ctx(), client.ScopeServer, "server", body)
+		data, err := c.Put(ctx(), client.ScopeServer, "server", body)
 		if err != nil {
 			return err
 		}

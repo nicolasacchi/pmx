@@ -57,7 +57,7 @@ func TestE2EEmailSend(t *testing.T) {
 func TestE2EEmailSendTemplateGateBlocks(t *testing.T) {
 	cr, err := runCmd(t, 200, `{"MessageID":"a"}`,
 		"email", "send-template", "--from", "no-reply@example.com", "--to", "me@example.com",
-		"--alias", "welcome")
+		"--alias", "welcome", "--model-file", tmpJSON(t, `{"name":"A"}`))
 	if err == nil {
 		t.Fatal("expected gate error without --yes")
 	}
@@ -73,7 +73,7 @@ func TestE2EEmailSendTemplateGateBlocks(t *testing.T) {
 func TestE2EEmailSendTemplate(t *testing.T) {
 	cr, err := runCmd(t, 200, `{"MessageID":"a"}`,
 		"email", "send-template", "--from", "no-reply@example.com", "--to", "me@example.com",
-		"--alias", "welcome", "--yes")
+		"--alias", "welcome", "--model-file", tmpJSON(t, `{"name":"A"}`), "--yes")
 	if err != nil {
 		t.Fatalf("err: %v", err)
 	}
@@ -90,11 +90,33 @@ func TestE2EEmailSendTemplate(t *testing.T) {
 	if !strings.Contains(b, `"TemplateAlias":"welcome"`) {
 		t.Errorf("body missing TemplateAlias: %s", b)
 	}
+	if !strings.Contains(b, `"TemplateModel":{"name":"A"}`) {
+		t.Errorf("body missing TemplateModel: %s", b)
+	}
 	if cr.ServerToken != "srv-tok" {
 		t.Errorf("server token not sent: %q", cr.ServerToken)
 	}
 	if cr.AccountToken != "" {
 		t.Errorf("account token must not be sent on server scope: %q", cr.AccountToken)
+	}
+}
+
+// Postmark requires TemplateModel. An empty one is accepted only when the user
+// writes it: it would send an e-mail with blank variables.
+func TestE2EEmailSendTemplateModel(t *testing.T) {
+	send := []string{"email", "send-template", "--from", "no-reply@example.com", "--to", "me@example.com", "--alias", "welcome", "--yes"}
+	for _, args := range [][]string{nil, {"--model-file", tmpJSON(t, `[]`)}, {"--model-file", tmpJSON(t, `null`)}} {
+		cr, err := runCmd(t, 200, `{"MessageID":"a"}`, append(send[:len(send):len(send)], args...)...)
+		if apiErr := wantExit3(t, err); !strings.Contains(apiErr.Detail, "--model-file") {
+			t.Errorf("%v: %+v", args, apiErr)
+		}
+		if cr.Hit {
+			t.Errorf("%v: refused after a request", args)
+		}
+	}
+	cr, err := runCmd(t, 200, `{"MessageID":"a"}`, append(send, "--model-file", tmpJSON(t, `{}`))...)
+	if err != nil || !strings.Contains(string(cr.Body), `"TemplateModel":{}`) {
+		t.Errorf("err = %v, body = %s", err, cr.Body)
 	}
 }
 
