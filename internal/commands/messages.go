@@ -2,7 +2,10 @@ package commands
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/url"
+	"slices"
+	"strings"
 
 	"github.com/spf13/cobra"
 )
@@ -36,7 +39,7 @@ func init() {
 	of.StringVar(&messagesRecipient, "recipient", "", "Filter by recipient email")
 	of.StringVar(&messagesFromEmail, "from-email", "", "Filter by sender email (Postmark 'fromemail')")
 	of.StringVar(&messagesTag, "tag", "", "Filter by message tag (set via X-PM-Tag; OTP mail may not carry one)")
-	of.StringVar(&messagesStatus, "status", "", "Filter by status: queued, sent, processed, delivered, bounced")
+	of.StringVar(&messagesStatus, "status", "", "Filter by status: queued, sent, processed (same as sent), bounced")
 	of.StringVar(&messagesStream, "stream", "", "Filter by message stream id (e.g. outbound)")
 	of.StringVar(&messagesSubject, "subject", "", "Filter by subject")
 
@@ -68,6 +71,10 @@ Examples:
 		if err != nil {
 			return err
 		}
+		status, err := messagesCheckStatus(messagesStatus)
+		if err != nil {
+			return err
+		}
 		params, err := pageParams()
 		if err != nil {
 			return err
@@ -78,7 +85,7 @@ Examples:
 		setIfNonEmpty(params, "recipient", messagesRecipient)
 		setIfNonEmpty(params, "fromemail", messagesFromEmail)
 		setIfNonEmpty(params, "tag", messagesTag)
-		setIfNonEmpty(params, "status", messagesStatus)
+		setIfNonEmpty(params, "status", status)
 		setIfNonEmpty(params, "messagestream", messagesStream)
 		setIfNonEmpty(params, "subject", messagesSubject)
 
@@ -86,8 +93,31 @@ Examples:
 		if err != nil {
 			return err
 		}
-		return printData("messages.outbound", extractList(data, "Messages"))
+		rows := extractList(data, "Messages")
+		if jsonLen(rows) == 0 && offsetFlag == 0 {
+			if err := checkStream(c, messagesStream); err != nil {
+				return err
+			}
+		}
+		return printData("messages.outbound", rows)
 	},
+}
+
+// messagesStatuses are the values that Postmark filters outbound messages on.
+// Any other value is not refused by the API: it returns every message.
+var messagesStatuses = []string{"queued", "sent", "processed", "bounced"}
+
+// messagesCheckStatus returns --status in lower case, or a validation error.
+func messagesCheckStatus(value string) (string, error) {
+	status := strings.ToLower(value)
+	if status == "" || slices.Contains(messagesStatuses, status) {
+		return status, nil
+	}
+	hint := ""
+	if status == "delivered" {
+		hint = "Postmark cannot filter on delivery: see one message with 'pmx messages outbound events <messageid>', or the totals with 'pmx stats outbound' and 'pmx bounces list'"
+	}
+	return "", validationError(fmt.Sprintf("invalid --status %q: use one of %s", value, strings.Join(messagesStatuses, ", ")), hint)
 }
 
 var messagesOutboundGetCmd = &cobra.Command{

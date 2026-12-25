@@ -50,7 +50,7 @@ func init() {
 	tf.StringVar(&emailTo, "to", "", "Recipient address(es), comma-separated [required]")
 	tf.IntVar(&emailTemplateID, "template-id", 0, "Template id (use this OR --alias, not both)")
 	tf.StringVar(&emailAlias, "alias", "", "Template alias (use this OR --template-id, not both)")
-	tf.StringVar(&emailModelFile, "model-file", "", "JSON file with the template model ('-' = stdin)")
+	tf.StringVar(&emailModelFile, "model-file", "", "JSON file with the template model, an object ('-' = stdin) [required]")
 	tf.StringVar(&emailStream, "stream", "", "Message stream id (default: outbound)")
 	tf.StringVar(&emailTag, "tag", "", "Message tag for filtering/stats")
 
@@ -112,10 +112,11 @@ Examples:
 var emailSendTemplateCmd = &cobra.Command{
 	Use:   "send-template",
 	Short: "Send a templated email by template id or alias",
-	Long: `Send an email rendered from a Postmark template. Requires --from, --to and
-exactly one of --template-id / --alias. The template model is read from a JSON
-file via --model-file ('-' = stdin). This is a WRITE — re-run with --yes to
-send, or --dry-run to preview.
+	Long: `Send an email rendered from a Postmark template. Requires --from, --to,
+--model-file and exactly one of --template-id / --alias. --model-file is a JSON
+file ('-' = stdin) with an object that holds the template variables; for a
+template without variables it contains {}. This is a WRITE — re-run with --yes
+to send, or --dry-run to preview.
 
 Examples:
   pmx email send-template --from no-reply@example.com --to me@example.com \
@@ -131,6 +132,10 @@ Examples:
 		if hasID == hasAlias {
 			return fmt.Errorf("provide exactly one of --template-id or --alias")
 		}
+		if emailModelFile == "" {
+			return validationError("--model-file is required: Postmark needs the template model",
+				"for a template without variables use a file that contains {}")
+		}
 		c, err := getClient(cmd)
 		if err != nil {
 			return err
@@ -143,13 +148,14 @@ Examples:
 		} else {
 			body["TemplateAlias"] = emailAlias
 		}
-		if emailModelFile != "" {
-			model, err := readJSONFile(emailModelFile)
-			if err != nil {
-				return err
-			}
-			body["TemplateModel"] = model
+		model, err := readJSONFile(emailModelFile)
+		if err != nil {
+			return err
 		}
+		if _, ok := model.(map[string]any); !ok {
+			return validationError("--model-file must contain a JSON object", "")
+		}
+		body["TemplateModel"] = model
 		emailSetIfNonEmpty(body, "MessageStream", emailStream)
 		emailSetIfNonEmpty(body, "Tag", emailTag)
 

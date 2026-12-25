@@ -1,6 +1,8 @@
 package commands
 
 import (
+	"net/url"
+
 	"github.com/nicolasacchi/pmx/internal/client"
 	"github.com/spf13/cobra"
 )
@@ -87,7 +89,7 @@ Examples:
 		if handled, err := gateWrite("delete inbound rule " + args[0]); handled {
 			return err
 		}
-		data, err := c.Delete(ctx(), client.ScopeServer, "triggers/inboundrules/"+args[0])
+		data, err := c.Delete(ctx(), client.ScopeServer, "triggers/inboundrules/"+url.PathEscape(args[0]))
 		if err != nil {
 			return err
 		}

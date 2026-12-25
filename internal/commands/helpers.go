@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"net/url"
 	"os"
 	"strconv"
@@ -182,6 +183,35 @@ func readJSONFile(path string) (any, error) {
 		return nil, fmt.Errorf("parse JSON body from %s: %w", path, err)
 	}
 	return v, nil
+}
+
+// validationError is a mistake found before any request (exit 3).
+func validationError(detail, hint string) error {
+	return &client.APIError{StatusCode: 422, Detail: detail, Hint: hint} // pmx maps 422 to exit 3
+}
+
+// errorCodeNoStream is Postmark's ErrorCode for a message stream that does not exist.
+const errorCodeNoStream = 1226
+
+// checkStream fails when the server has no message stream with this id. Lists
+// and statistics answer an unknown stream like one without data, so call it when
+// a result with --stream is empty. For an archived stream, which streams list
+// leaves out, it only warns, also with --quiet: the empty result would mislead. A lookup that fails in any other way says nothing:
+// the empty result stands.
+func checkStream(c *client.Client, id string) error {
+	if id == "" {
+		return nil
+	}
+	data, err := serverGet(c, "message-streams/"+url.PathEscape(id), nil)
+	var apiErr *client.APIError
+	if errors.As(err, &apiErr) && (apiErr.StatusCode == http.StatusNotFound || apiErr.ErrorCode == errorCodeNoStream) {
+		return validationError(fmt.Sprintf("the server has no message stream %q", id), "list the ids with 'pmx streams list'")
+	}
+	var stream struct{ ArchivedAt string }
+	if err == nil && json.Unmarshal(data, &stream) == nil && stream.ArchivedAt != "" {
+		fmt.Fprintf(os.Stderr, "warning: message stream %q is archived since %s: list the streams in use with 'pmx streams list'\n", id, stream.ArchivedAt)
+	}
+	return nil
 }
 
 // serverGet / accountGet are thin helpers so command files read cleanly.
