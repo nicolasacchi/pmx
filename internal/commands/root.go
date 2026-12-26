@@ -51,8 +51,9 @@ Auth has two scopes (set via flags, env, or 'pmx config add'):
   account → X-Postmark-Account-Token (POSTMARK_ACCOUNT_TOKEN) — servers,
             signatures, domains, data-removals
 Run 'pmx config doctor' to see which scopes your tokens can reach.`,
-	SilenceUsage:  true,
-	SilenceErrors: true,
+	SilenceUsage:      true,
+	SilenceErrors:     true,
+	PersistentPreRunE: refuseBlank,
 }
 
 func SetVersion(v string) {
