@@ -159,6 +159,10 @@ the code above.
 some messages or addresses (it answers HTTP 200 for them). The full answer is on
 stdout, the reasons are on stderr.
 
+A blank argument or text flag, such as `otp "$EMAIL"` with the variable unset, exits 3 before any
+request: it is never read as "not given". Only `--jq` and the token flags may be
+blank.
+
 ## Write safety
 
 State-changing verbs (`email send`, `bounces activate`, `suppressions
